@@ -22,9 +22,9 @@ Note: SEIS drops three different file formats with the same data (.csv, .txt, .x
 Upload mode writes one file per school, following the SEIS Demographic File Layout:
 
 - Named `demographic.txt` (lowercase, case-sensitive), tab-delimited, no quoting, UTF-8, with a header row.
-- Exactly 42 fields + Value1–Value15, in the layout's order. The table's school column is used only to choose the folder and is not written to the file.
+- The columns and their order come from the BigQuery table (the dbt model is the source of truth for the SEIS layout). The table's school column is used only to choose the folder and is not written to the file.
 - Blank values don't overwrite data in SEIS.
-- The run stops before uploading anything if the table's columns don't match the layout, or if any value contains a tab or line break.
+- The run stops before uploading anything if the table doesn't have 57 columns besides the school column (the SEIS layout's 42 fields + Value1–Value15), is missing `LocalID` or `Birthdate`, or has a value containing a tab or line break.
 - A school with no `/upload/<school>/` folder is skipped and logged. Folders are never created.
 - Each file is uploaded as `demographic.txt.tmp` and then renamed, so SEIS never reads a half-written file.
 

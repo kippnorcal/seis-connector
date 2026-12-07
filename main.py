@@ -43,22 +43,11 @@ UPLOAD_SCHOOLS = [s.strip() for s in (os.getenv("UPLOAD_SCHOOLS") or "").split("
 # For testing: build and check each school's file in files/, but don't upload anything.
 UPLOAD_DRY_RUN = (os.getenv("UPLOAD_DRY_RUN") or "").strip().lower() in ("true", "1", "yes")
 
-# The SEIS Demographic File Layout: 42 fields + Value1-Value15, in this exact order.
-# The upload table must have exactly these columns (plus the school routing column).
-SEIS_COLUMNS = [
-    "LocalID", "SSID", "SSN", "LastName", "FirstName", "MiddleName", "Ethnicity",
-    "Race1", "Race2", "Race3", "Gender", "Birthdate", "Migrant", "ELL", "GradeLevelCode",
-    "ParentGuardian1LastName", "ParentGuardian1FirstName", "ParentGuardian1Line1",
-    "ParentGuardian1City", "ParentGuardian1StateProvince", "ParentGuardian1PostalCode",
-    "ParentGuardian1MailingAddress", "ParentGuardian1MailingCity",
-    "ParentGuardian1MailingStateProvince", "ParentGuardian1MailingPostalCode",
-    "ParentGuardian2LastName", "ParentGuardian2FirstName", "ParentGuardian2Line1",
-    "ParentGuardian2City", "ParentGuardian2StateProvince", "ParentGuardian2PostalCode",
-    "ParentGuardian1HomePhone", "ParentGuardian1CellPhone", "ParentGuardian1OtherPhone",
-    "ParentGuardian1EmailAddress", "ParentGuardian1FatherWorkPhone",
-    "ParentGuardian1MotherWorkPhone", "ParentGuardian2HomePhone", "ParentGuardian2CellPhone",
-    "ParentGuardian2OtherPhone", "ParentGuardian2EmailAddress", "ParentGuardian2WorkPhone",
-] + [f"Value{i}" for i in range(1, 16)]
+# The dbt upload model defines the SEIS column names and order; the file uses them as they come.
+# The connector only checks what would make the file unusable: the SEIS Demographic File Layout
+# always has 42 fields + Value1-Value15, and SEIS matches students on LocalID and Birthdate.
+SEIS_COLUMN_COUNT = 57
+SEIS_REQUIRED_COLUMNS = ["LocalID", "Birthdate"]
 
 notifications = create_notifications("SEIS Connector", "Mailgun", "app.log")
 
@@ -165,29 +154,36 @@ def validate_upload_data(df: pd.DataFrame) -> None:
     if UPLOAD_SCHOOL_COLUMN not in df.columns:
         raise ValueError(f"School column '{UPLOAD_SCHOOL_COLUMN}' is not in the upload table.")
 
-    file_columns = [c for c in df.columns if c != UPLOAD_SCHOOL_COLUMN]
-    if file_columns != SEIS_COLUMNS:
-        missing = [c for c in SEIS_COLUMNS if c not in file_columns]
-        extra = [c for c in file_columns if c not in SEIS_COLUMNS]
+    columns = file_columns(df)
+    if len(columns) != SEIS_COLUMN_COUNT:
         raise ValueError(
-            "Upload table columns don't match the SEIS layout "
-            f"(expected {len(SEIS_COLUMNS)}, found {len(file_columns)}). "
-            f"Missing: {missing or 'none'}. Extra: {extra or 'none'}. "
-            "If none are missing or extra, the column order is wrong."
+            f"The SEIS layout has {SEIS_COLUMN_COUNT} columns, but the upload table has {len(columns)} "
+            f"(not counting {UPLOAD_SCHOOL_COLUMN})."
         )
+    missing = [c for c in SEIS_REQUIRED_COLUMNS if c not in columns]
+    if missing:
+        raise ValueError(f"The upload table is missing columns SEIS needs to match students: {missing}")
 
     # The file is tab-delimited with no quoting, so a tab or line break inside a value would break a row.
-    bad_columns = [c for c in SEIS_COLUMNS if df[c].str.contains(r"[\t\r\n]", regex=True).any()]
+    bad_columns = [c for c in columns if df[c].str.contains(r"[\t\r\n]", regex=True).any()]
     if bad_columns:
         raise ValueError(f"These columns have values containing a tab or line break: {bad_columns}")
+
+
+def file_columns(df: pd.DataFrame) -> List[str]:
+    """
+    The columns that go in the SEIS file: every column in the upload table's order, except the school column.
+    """
+    return [c for c in df.columns if c != UPLOAD_SCHOOL_COLUMN]
 
 
 def write_seis_file(df: pd.DataFrame, path: str) -> None:
     """
     Write rows as a SEIS file: header row, tab-delimited, no quoting, UTF-8.
     """
-    lines = ["\t".join(SEIS_COLUMNS)]
-    lines += ["\t".join(row) for row in df[SEIS_COLUMNS].itertuples(index=False, name=None)]
+    columns = file_columns(df)
+    lines = ["\t".join(columns)]
+    lines += ["\t".join(row) for row in df[columns].itertuples(index=False, name=None)]
     with open(path, "w", encoding="utf-8", newline="") as f:
         f.write("\n".join(lines) + "\n")
 
