@@ -8,16 +8,8 @@ set -euo pipefail
 KEY_DIR="/home/data_admin/keys"
 IMAGE="seis-connector"
 
-# --- Optional mode argument ---
-if [[ $# -gt 1 ]]; then
-    echo "Usage: $0 [download|upload]" >&2
-    exit 1
-fi
+# --- Optional mode argument; main.py rejects anything but download or upload ---
 MODE="${1:-download}"
-if [[ "$MODE" != "download" && "$MODE" != "upload" ]]; then
-    echo "Usage: $0 [download|upload]   (got: $MODE)" >&2
-    exit 1
-fi
 
 # --- Prevent overlapping runs of the same mode ---
 LOCK_FILE="/tmp/run_seis_${MODE}.lock"

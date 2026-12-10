@@ -1,6 +1,5 @@
 import logging
 import os
-import posixpath
 from typing import List
 
 import paramiko
@@ -75,7 +74,10 @@ class FTPConnection:
         """
         for school in sub_dir_names:
             for file_name in file_names:
-                source = posixpath.join(remote_dir_path, school, file_name)
+                if remote_dir_path == "/":
+                    source = f"/{school}/{file_name}"
+                else:
+                    source = f"{remote_dir_path}/{school}/{file_name}"
                 destination = f"{local_dir_path}/{school}_{file_name}"
                 logging.info(f"Downloading {source} -> {destination}")
                 try:
@@ -106,11 +108,4 @@ class FTPConnection:
         temp_path = f"{remote_path}.tmp"
         logging.info(f"Uploading {local_path} -> {remote_path}")
         self.ftpsrv.put(local_path, temp_path)
-        try:
-            self.ftpsrv.posix_rename(temp_path, remote_path)
-        except Exception:
-            try:
-                self.ftpsrv.remove(temp_path)
-            except Exception:
-                logging.warning(f"Could not remove temporary file {temp_path}")
-            raise
+        self.ftpsrv.posix_rename(temp_path, remote_path)

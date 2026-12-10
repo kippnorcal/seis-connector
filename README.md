@@ -59,14 +59,9 @@ FTP_HOST=
 FTP_PORT=  # optional, defaults to 22
 FTP_USER=
 FTP_PWD=
-SFTP_DOWNLOAD_DIR=  # optional, defaults to /download/
-SFTP_UPLOAD_DIR=  # optional, defaults to /upload
 
 # Upload mode
-UPLOAD_DATASET=  # BigQuery dataset holding the upload table (project comes from GBQ_PROJECT)
-UPLOAD_TABLE=  # optional, defaults to rpt_core__student_sped_seis_upload
-UPLOAD_SCHOOL_COLUMN=  # optional, defaults to school_name; values must match the SFTP school folder names
-UPLOAD_FILE_NAME=  # optional, defaults to demographic.txt
+UPLOAD_DATASET=  # BigQuery dataset holding rpt_core__student_sped_seis_upload (project comes from GBQ_PROJECT)
 UPLOAD_SCHOOLS=  # optional, for testing: comma-separated school folder names to upload; blank = all schools
 UPLOAD_DRY_RUN=  # optional, for testing: true = build and check the files in files/ but don't upload
 

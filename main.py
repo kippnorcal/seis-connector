@@ -29,15 +29,15 @@ logging.basicConfig(
 
 LOCAL_DIR = "files"
 
-# Download mode: SEIS drops each school's files into <SFTP_DOWNLOAD_DIR>/<school>/
-REMOTE_DIR = os.getenv("SFTP_DOWNLOAD_DIR") or "/download/"
+# Download mode: SEIS drops each school's files into /download/<school>/
+REMOTE_DIR = "/download/"
 
-# Upload mode: one file per school is written to <SFTP_UPLOAD_DIR>/<school>/<UPLOAD_FILE_NAME>
+# Upload mode: one file per school is written to /upload/<school>/demographic.txt
 UPLOAD_DATASET = os.getenv("UPLOAD_DATASET")
-UPLOAD_TABLE = os.getenv("UPLOAD_TABLE") or "rpt_core__student_sped_seis_upload"
-UPLOAD_SCHOOL_COLUMN = os.getenv("UPLOAD_SCHOOL_COLUMN") or "school_name"
-UPLOAD_FILE_NAME = os.getenv("UPLOAD_FILE_NAME") or "demographic.txt"
-UPLOAD_REMOTE_DIR = os.getenv("SFTP_UPLOAD_DIR") or "/upload"
+UPLOAD_TABLE = "rpt_core__student_sped_seis_upload"
+UPLOAD_SCHOOL_COLUMN = "school_name"
+UPLOAD_FILE_NAME = "demographic.txt"
+UPLOAD_REMOTE_DIR = "/upload"
 # For testing: only upload these schools (comma-separated folder names). Blank = all schools.
 UPLOAD_SCHOOLS = [s.strip() for s in (os.getenv("UPLOAD_SCHOOLS") or "").split(",") if s.strip()]
 # For testing: build and check each school's file in files/, but don't upload anything.
