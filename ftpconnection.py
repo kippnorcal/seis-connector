@@ -87,3 +87,25 @@ class FTPConnection:
                     )
                 except FileNotFoundError as e:
                     logging.info(f"File not found: {source}")
+
+    def dir_exists(self, remote_dir_path: str) -> bool:
+        """
+        Return True if the remote directory exists.
+        """
+        try:
+            self.ftpsrv.stat(remote_dir_path)
+            return True
+        except FileNotFoundError:
+            return False
+
+    def upload_file(self, local_path: str, remote_path: str) -> None:
+        """
+        Upload a local file to remote_path, replacing any file already there.
+
+        The file is written to a temporary name first and then renamed, so a reader
+        never sees a half-written file at remote_path.
+        """
+        temp_path = f"{remote_path}.tmp"
+        logging.info(f"Uploading {local_path} -> {remote_path}")
+        self.ftpsrv.put(local_path, temp_path)
+        self.ftpsrv.posix_rename(temp_path, remote_path)

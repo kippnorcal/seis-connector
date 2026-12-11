@@ -1,12 +1,32 @@
 # seis_connector
-ETL pipeline that downloads student demographic and services files from an FTP server connected to SEIS ([Special Education Information System](https://www.sjcoe.org/CodeStack/SEIS.aspx)). Files are loaded into Google Cloud Storage.
+ETL pipeline that moves files between Google Cloud and an SFTP server connected to SEIS ([Special Education Information System](https://www.sjcoe.org/CodeStack/SEIS.aspx)). It has two modes:
+
+- **download** (default): downloads each school's student and services files that SEIS drops on the SFTP server, and loads them into Google Cloud Storage.
+- **upload**: reads the SEIS demographics table from BigQuery and uploads one `demographic.txt` file per school for SEIS to import.
 
 ## Pre-requisites:
 This connector iteratively pulls files from an SFTP server. In order to use this code, you will need to have an SFTP server that is already set up and contains the SEIS files.
 
-In the SFTP directory, each school has its own sub-directory, and files are dropped into each school's folder nightly. This automated data file export is set up in partnership with the [San Joaquin County Office of Education (SJCOE) SEIS team](https://www.sjcoe.org/CodeStack/SEIS.aspx).
+The SFTP server has two folders, each with one sub-folder per school (the same short school names in both):
 
-Note: SEIS drops three different file formats with the same data (.csv, .txt, .xml), and this script is only processing the .csv files.
+```
+/download/<school>/   SEIS drops Student and Service files here nightly (.csv, .txt, .xml)
+/upload/<school>/     the connector writes demographic.txt here for SEIS to pick up
+```
+
+Files are exchanged nightly. This automated data file export is set up in partnership with the [San Joaquin County Office of Education (SJCOE) SEIS team](https://www.sjcoe.org/CodeStack/SEIS.aspx).
+
+Note: SEIS drops three different file formats with the same data (.csv, .txt, .xml), and download mode only processes the .csv files.
+
+### Upload file format
+Upload mode writes one file per school, following the SEIS Demographic File Layout:
+
+- Named `demographic.txt` (lowercase, case-sensitive), tab-delimited, no quoting, UTF-8, with a header row.
+- The columns and their order come from the BigQuery table (the dbt model is the source of truth for the SEIS layout). The table's school column is used only to choose the folder and is not written to the file.
+- Blank values don't overwrite data in SEIS.
+- The run stops before uploading anything if the table doesn't have 57 columns besides the school column (the SEIS layout's 42 fields + Value1–Value15), is missing `LocalID` or `Birthdate`, or has a value containing a tab or line break.
+- A school with no `/upload/<school>/` folder is skipped and logged. Folders are never created.
+- Each file is uploaded as `demographic.txt.tmp` and then renamed, so SEIS never reads a half-written file.
 
 ## Dependencies:
 
@@ -40,6 +60,11 @@ FTP_PORT=  # optional, defaults to 22
 FTP_USER=
 FTP_PWD=
 
+# Upload mode
+UPLOAD_DATASET=  # BigQuery dataset holding rpt_core__student_sped_seis_upload (project comes from GBQ_PROJECT)
+UPLOAD_SCHOOLS=  # optional, for testing: comma-separated school folder names to upload; blank = all schools
+UPLOAD_DRY_RUN=  # optional, for testing: true = build and check the files in files/ but don't upload
+
 # Email Credentials
 FROM_ADDRESS=
 TO_ADDRESS=
@@ -60,8 +85,12 @@ $ docker build -t seis .
 
 ## Run the job
 ```
-$ docker run --rm -it seis
+$ docker run --rm -it seis            # download (default)
+$ docker run --rm -it seis download
+$ docker run --rm -it seis upload
 ```
+
+On the server, cron runs `run_seis.sh`, which takes the same optional mode argument (`run_seis.sh upload`) and keeps a separate lock per mode.
 
 ## Run the job with volume mapping
 ```
