@@ -48,6 +48,8 @@ UPLOAD_DRY_RUN = (os.getenv("UPLOAD_DRY_RUN") or "").strip().lower() in ("true",
 # always has 42 fields + Value1-Value15, and SEIS matches students on LocalID and Birthdate.
 SEIS_COLUMN_COUNT = 57
 SEIS_REQUIRED_COLUMNS = ["LocalID", "Birthdate"]
+# SEIS reads the file as Windows-1252; UTF-8 accented letters (e.g. ñ) arrive garbled and fail validation.
+SEIS_ENCODING = "cp1252"
 
 notifications = create_notifications("SEIS Connector", "Mailgun", "app.log")
 
@@ -169,6 +171,18 @@ def validate_upload_data(df: pd.DataFrame) -> None:
     if bad_columns:
         raise ValueError(f"These columns have values containing a tab or line break: {bad_columns}")
 
+    unencodable = [c for c in columns if not df[c].map(can_encode).all()]
+    if unencodable:
+        raise ValueError(f"These columns have characters that can't be written in Windows-1252: {unencodable}")
+
+
+def can_encode(value: str) -> bool:
+    try:
+        value.encode(SEIS_ENCODING)
+        return True
+    except UnicodeEncodeError:
+        return False
+
 
 def file_columns(df: pd.DataFrame) -> List[str]:
     """
@@ -179,12 +193,12 @@ def file_columns(df: pd.DataFrame) -> List[str]:
 
 def write_seis_file(df: pd.DataFrame, path: str) -> None:
     """
-    Write rows as a SEIS file: header row, tab-delimited, no quoting, UTF-8.
+    Write rows as a SEIS file: header row, tab-delimited, no quoting, Windows-1252.
     """
     columns = file_columns(df)
     lines = ["\t".join(columns)]
     lines += ["\t".join(row) for row in df[columns].itertuples(index=False, name=None)]
-    with open(path, "w", encoding="utf-8", newline="") as f:
+    with open(path, "w", encoding=SEIS_ENCODING, newline="") as f:
         f.write("\n".join(lines) + "\n")
 
 
