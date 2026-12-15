@@ -137,13 +137,15 @@ def run_download() -> None:
 def get_upload_data() -> pd.DataFrame:
     """
     Read the SEIS upload table from BigQuery, with every value as a string and nulls as blanks.
+    An empty table (e.g. in summer, with no active students) is not an error.
     """
     if not UPLOAD_DATASET:
         raise ValueError("UPLOAD_DATASET is not set.")
     logging.info(f"Reading {UPLOAD_DATASET}.{UPLOAD_TABLE} from BigQuery")
     df = BigQueryClient().get_table_as_df(UPLOAD_TABLE, UPLOAD_DATASET)
-    if df is None:
-        raise ValueError(f"{UPLOAD_DATASET}.{UPLOAD_TABLE} returned no rows; nothing was uploaded.")
+    if df is None or len(df) == 0:
+        logging.info(f"{UPLOAD_DATASET}.{UPLOAD_TABLE} has no rows")
+        return pd.DataFrame(columns=[UPLOAD_SCHOOL_COLUMN], dtype="string")
     df = df.astype("string").fillna("")
     logging.info(f"Read {len(df)} rows")
     return df
@@ -205,45 +207,64 @@ def write_seis_file(df: pd.DataFrame, path: str) -> None:
 def run_upload() -> None:
     """
     Upload one SEIS demographics file per school to <SFTP_UPLOAD_DIR>/<school>/<UPLOAD_FILE_NAME>.
-    Schools without an upload folder are skipped and logged; folders are never created.
+    A school folder with no students in the table has its old file removed, so SEIS doesn't
+    re-import stale data (SEIS skips a folder with no file). Folders are never created.
     """
     df = get_upload_data()
-    validate_upload_data(df)
+    if len(df) > 0:
+        validate_upload_data(df)
 
     no_school = df[df[UPLOAD_SCHOOL_COLUMN].str.strip() == ""]
     if len(no_school) > 0:
         logging.warning(f"Skipping {len(no_school)} rows with a blank {UPLOAD_SCHOOL_COLUMN}")
     df = df[df[UPLOAD_SCHOOL_COLUMN].str.strip() != ""]
 
-    if UPLOAD_SCHOOLS:
-        unknown = [s for s in UPLOAD_SCHOOLS if s not in set(df[UPLOAD_SCHOOL_COLUMN])]
-        if unknown:
-            raise ValueError(f"UPLOAD_SCHOOLS names schools not in the upload table: {unknown}")
-        logging.info(f"UPLOAD_SCHOOLS is set: only uploading {', '.join(UPLOAD_SCHOOLS)}")
-        df = df[df[UPLOAD_SCHOOL_COLUMN].isin(UPLOAD_SCHOOLS)]
     if UPLOAD_DRY_RUN:
-        logging.info(f"UPLOAD_DRY_RUN is set: files are written to {LOCAL_DIR}/ but not uploaded")
+        logging.info(f"UPLOAD_DRY_RUN is set: files are written to {LOCAL_DIR}/ but nothing is uploaded or removed")
 
     uploaded = []
     skipped = []
+    removed = []
     with FTPConnection() as ftp:
+        folders = sorted(ftp.get_directory_names(UPLOAD_REMOTE_DIR))
+        if UPLOAD_SCHOOLS:
+            unknown = [s for s in UPLOAD_SCHOOLS if s not in folders]
+            if unknown:
+                raise ValueError(f"UPLOAD_SCHOOLS names schools with no upload folder: {unknown}")
+            logging.info(f"UPLOAD_SCHOOLS is set: only updating {', '.join(UPLOAD_SCHOOLS)}")
+            folders = [f for f in folders if f in UPLOAD_SCHOOLS]
+            df = df[df[UPLOAD_SCHOOL_COLUMN].isin(UPLOAD_SCHOOLS)]
+
         for school, school_df in df.groupby(UPLOAD_SCHOOL_COLUMN, sort=True):
-            remote_dir = posixpath.join(UPLOAD_REMOTE_DIR, school)
-            if not ftp.dir_exists(remote_dir):
-                logging.warning(f"Skipping {school}: {remote_dir} does not exist on the SFTP server")
+            if school not in folders:
+                logging.warning(f"Skipping {school}: {UPLOAD_REMOTE_DIR}/{school} does not exist on the SFTP server")
                 skipped.append(school)
                 continue
+            remote_path = posixpath.join(UPLOAD_REMOTE_DIR, school, UPLOAD_FILE_NAME)
             local_path = os.path.join(LOCAL_DIR, f"{slugify(school, separator='_')}_{UPLOAD_FILE_NAME}")
             write_seis_file(school_df, local_path)
             logging.info(f"{school}: {len(school_df)} students")
             if UPLOAD_DRY_RUN:
-                logging.info(f"Dry run: would upload {local_path} -> {posixpath.join(remote_dir, UPLOAD_FILE_NAME)}")
+                logging.info(f"Dry run: would upload {local_path} -> {remote_path}")
             else:
-                ftp.upload_file(local_path, posixpath.join(remote_dir, UPLOAD_FILE_NAME))
+                ftp.upload_file(local_path, remote_path)
             uploaded.append(school)
+
+        for school in folders:
+            remote_path = posixpath.join(UPLOAD_REMOTE_DIR, school, UPLOAD_FILE_NAME)
+            if school in uploaded or not ftp.exists(remote_path):
+                continue
+            if UPLOAD_DRY_RUN:
+                logging.info(f"Dry run: would remove {remote_path} ({school} has no students)")
+            else:
+                ftp.remove_file(remote_path)
+            removed.append(school)
 
     verb = "Dry run: built (not uploaded) files" if UPLOAD_DRY_RUN else "Uploaded files"
     logging.info(f"{verb} for {len(uploaded)} schools: {', '.join(uploaded) or 'none'}")
+    if removed:
+        verb = "Dry run: would remove" if UPLOAD_DRY_RUN else "Removed"
+        logging.warning(f"{verb} the old file for {len(removed)} schools with no students: {', '.join(removed)}")
     if skipped:
         logging.warning(f"Skipped {len(skipped)} schools with no upload folder: {', '.join(skipped)}")
 

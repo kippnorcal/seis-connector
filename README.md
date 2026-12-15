@@ -26,6 +26,7 @@ Upload mode writes one file per school, following the SEIS Demographic File Layo
 - Blank values don't overwrite data in SEIS.
 - The run stops before uploading anything if the table doesn't have 57 columns besides the school column (the SEIS layout's 42 fields + Value1–Value15), is missing `LocalID` or `Birthdate`, or has a value containing a tab, a line break, or a character that can't be written in Windows-1252.
 - A school with no `/upload/<school>/` folder is skipped and logged. Folders are never created.
+- A school folder with no students in the table has its old `demographic.txt` removed. SEIS re-imports whatever file is in the folder every night, and skips a folder with no file, so this stops SEIS from re-importing stale data. In summer, when the table is empty, every school's file is removed and the upload is paused until students return. An empty table is a normal run, not an error.
 - Each file is uploaded as `demographic.txt.tmp` and then renamed, so SEIS never reads a half-written file.
 
 ## Dependencies:
@@ -62,8 +63,8 @@ FTP_PWD=
 
 # Upload mode
 UPLOAD_DATASET=  # BigQuery dataset holding rpt_core__student_sped_seis_upload (project comes from GBQ_PROJECT)
-UPLOAD_SCHOOLS=  # optional, for testing: comma-separated school folder names to upload; blank = all schools
-UPLOAD_DRY_RUN=  # optional, for testing: true = build and check the files in files/ but don't upload
+UPLOAD_SCHOOLS=  # optional, for testing: comma-separated school folder names to update; blank = all schools
+UPLOAD_DRY_RUN=  # optional, for testing: true = build and check the files in files/ but don't upload or remove anything
 
 # Email Credentials
 FROM_ADDRESS=

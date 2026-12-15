@@ -88,15 +88,22 @@ class FTPConnection:
                 except FileNotFoundError as e:
                     logging.info(f"File not found: {source}")
 
-    def dir_exists(self, remote_dir_path: str) -> bool:
+    def exists(self, remote_path: str) -> bool:
         """
-        Return True if the remote directory exists.
+        Return True if the remote file or directory exists.
         """
         try:
-            self.ftpsrv.stat(remote_dir_path)
+            self.ftpsrv.stat(remote_path)
             return True
         except FileNotFoundError:
             return False
+
+    def remove_file(self, remote_path: str) -> None:
+        """
+        Delete a remote file.
+        """
+        logging.info(f"Removing {remote_path}")
+        self.ftpsrv.remove(remote_path)
 
     def upload_file(self, local_path: str, remote_path: str) -> None:
         """
