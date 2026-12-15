@@ -251,20 +251,18 @@ def run_upload() -> None:
             uploaded.append(school)
 
         for school in folders:
-            remote_path = posixpath.join(UPLOAD_REMOTE_DIR, school, UPLOAD_FILE_NAME)
-            if school in uploaded or not ftp.exists(remote_path):
+            if school in uploaded:
                 continue
+            remote_path = posixpath.join(UPLOAD_REMOTE_DIR, school, UPLOAD_FILE_NAME)
             if UPLOAD_DRY_RUN:
-                logging.info(f"Dry run: would remove {remote_path} ({school} has no students)")
-            else:
-                ftp.remove_file(remote_path)
-            removed.append(school)
+                logging.info(f"Dry run: would remove {remote_path} if present ({school} has no students)")
+            elif ftp.remove_file(remote_path):
+                removed.append(school)
 
     verb = "Dry run: built (not uploaded) files" if UPLOAD_DRY_RUN else "Uploaded files"
     logging.info(f"{verb} for {len(uploaded)} schools: {', '.join(uploaded) or 'none'}")
     if removed:
-        verb = "Dry run: would remove" if UPLOAD_DRY_RUN else "Removed"
-        logging.warning(f"{verb} the old file for {len(removed)} schools with no students: {', '.join(removed)}")
+        logging.warning(f"Removed the old file for {len(removed)} schools with no students: {', '.join(removed)}")
     if skipped:
         logging.warning(f"Skipped {len(skipped)} schools with no upload folder: {', '.join(skipped)}")
 
