@@ -143,7 +143,7 @@ def get_upload_data() -> pd.DataFrame:
         raise ValueError("UPLOAD_DATASET is not set.")
     logging.info(f"Reading {UPLOAD_DATASET}.{UPLOAD_TABLE} from BigQuery")
     df = BigQueryClient().get_table_as_df(UPLOAD_TABLE, UPLOAD_DATASET)
-    if df is None or len(df) == 0:
+    if df is None:
         logging.info(f"{UPLOAD_DATASET}.{UPLOAD_TABLE} has no rows")
         return pd.DataFrame(columns=[UPLOAD_SCHOOL_COLUMN], dtype="string")
     df = df.astype("string").fillna("")
@@ -173,17 +173,14 @@ def validate_upload_data(df: pd.DataFrame) -> None:
     if bad_columns:
         raise ValueError(f"These columns have values containing a tab or line break: {bad_columns}")
 
-    unencodable = [c for c in columns if not df[c].map(can_encode).all()]
+    unencodable = []
+    for c in columns:
+        try:
+            "".join(df[c]).encode(SEIS_ENCODING)
+        except UnicodeEncodeError:
+            unencodable.append(c)
     if unencodable:
         raise ValueError(f"These columns have characters that can't be written in Windows-1252: {unencodable}")
-
-
-def can_encode(value: str) -> bool:
-    try:
-        value.encode(SEIS_ENCODING)
-        return True
-    except UnicodeEncodeError:
-        return False
 
 
 def file_columns(df: pd.DataFrame) -> List[str]:
