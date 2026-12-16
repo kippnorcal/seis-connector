@@ -24,6 +24,10 @@ Upload mode writes one file per school, following the SEIS Demographic File Layo
 - Named `demographic.txt` (lowercase, case-sensitive), tab-delimited, no quoting, Windows-1252, with a header row. SEIS reads files as Windows-1252, so UTF-8 accented letters (é, ñ) arrive garbled and fail validation. Values are first converted to Unicode NFC form, so an accent stored as a letter plus a separate accent mark becomes a single character that Windows-1252 can store.
 - The columns and their order come from the BigQuery table (the dbt model is the source of truth for the SEIS layout). The table's school column is used only to choose the folder and is not written to the file.
 - Blank values don't overwrite data in SEIS.
+- Special characters tested in SEIS dev (December 2026):
+  - Accepted: hyphens, straight and curly apostrophes (' ’), commas, digits, accented letters (é, ñ, ú), and `#` and `@` in address and email fields.
+  - Rejected: parentheses, with "Contains invalid special character(s)". The dbt model removes parenthetical text from the name columns.
+  - Anything not listed here hasn't been tested. Check the SEIS validation log after a data change that brings in new characters.
 - The run stops before uploading anything if the table doesn't have 57 columns besides the school column (the SEIS layout's 42 fields + Value1–Value15), is missing `LocalID` or `Birthdate`, or has a value containing a tab or a line break.
 - A student with a value that can't be written in Windows-1252 is left out of their school's file, and everyone else still uploads. After all uploads and removals finish, the run fails and the failure email lists each student left out by school, `LocalID` and column names (never the values, which are student and parent names). A dry run reports the same list. If every student at a school is left out, the school is treated as having no students.
 - A school with no `/upload/<school>/` folder is skipped and logged. Folders are never created.
