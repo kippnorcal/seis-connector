@@ -21,12 +21,13 @@ Note: SEIS drops three different file formats with the same data (.csv, .txt, .x
 ### Upload file format
 Upload mode writes one file per school, following the SEIS Demographic File Layout:
 
-- Named `demographic.txt` (lowercase, case-sensitive), tab-delimited, no quoting, Windows-1252, with a header row. SEIS reads files as Windows-1252, so UTF-8 accented letters (é, ñ) arrive garbled and fail validation.
+- Named `demographic.txt` (lowercase, case-sensitive), tab-delimited, no quoting, Windows-1252, with a header row. SEIS reads files as Windows-1252, so UTF-8 accented letters (é, ñ) arrive garbled and fail validation. Values are first converted to Unicode NFC form, so an accent stored as a letter plus a separate accent mark becomes a single character that Windows-1252 can store.
 - The columns and their order come from the BigQuery table (the dbt model is the source of truth for the SEIS layout). The table's school column is used only to choose the folder and is not written to the file.
 - Blank values don't overwrite data in SEIS.
-- The run stops before uploading anything if the table doesn't have 57 columns besides the school column (the SEIS layout's 42 fields + Value1–Value15), is missing `LocalID` or `Birthdate`, or has a value containing a tab, a line break, or a character that can't be written in Windows-1252.
+- The run stops before uploading anything if the table doesn't have 57 columns besides the school column (the SEIS layout's 42 fields + Value1–Value15), is missing `LocalID` or `Birthdate`, or has a value containing a tab or a line break.
+- A student with a value that can't be written in Windows-1252 is left out of their school's file, and everyone else still uploads. After all uploads and removals finish, the run fails and the failure email lists each student left out by school, `LocalID` and column names (never the values, which are student and parent names). A dry run reports the same list. If every student at a school is left out, the school is treated as having no students.
 - A school with no `/upload/<school>/` folder is skipped and logged. Folders are never created.
-- A school folder with no students in the table has its old `demographic.txt` removed. SEIS re-imports whatever file is in the folder every night, and skips a folder with no file, so this stops SEIS from re-importing stale data. In summer, when the table is empty, every school's file is removed and the upload is paused until students return. An empty table is a normal run, not an error.
+- A school folder with no students to upload has its old `demographic.txt` removed. SEIS re-imports whatever file is in the folder every night, and skips a folder with no file, so this stops SEIS from re-importing stale data. In summer, when the table is empty, every school's file is removed and the upload is paused until students return. An empty table is a normal run, not an error.
 - Each file is uploaded as `demographic.txt.tmp` and then renamed, so SEIS never reads a half-written file.
 
 ## Dependencies:

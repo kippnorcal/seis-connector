@@ -6,6 +6,7 @@ import posixpath
 import sys
 from typing import Dict
 from typing import List
+from typing import Tuple
 
 from gbq_connector import BigQueryClient
 from gbq_connector import CloudStorageClient
@@ -147,6 +148,8 @@ def get_upload_data() -> pd.DataFrame:
         logging.info(f"{UPLOAD_DATASET}.{UPLOAD_TABLE} has no rows")
         return pd.DataFrame(columns=[UPLOAD_SCHOOL_COLUMN], dtype="string")
     df = df.astype("string").fillna("")
+    # An accent stored as a letter plus a separate accent mark becomes one character, which Windows-1252 can store.
+    df = df.apply(lambda col: col.str.normalize("NFC"))
     logging.info(f"Read {len(df)} rows")
     return df
 
@@ -154,6 +157,7 @@ def get_upload_data() -> pd.DataFrame:
 def validate_upload_data(df: pd.DataFrame) -> None:
     """
     Stop the run before anything is uploaded if the data doesn't fit the SEIS file layout.
+    Characters Windows-1252 can't store are handled per student, in split_unencodable_rows.
     """
     if UPLOAD_SCHOOL_COLUMN not in df.columns:
         raise ValueError(f"School column '{UPLOAD_SCHOOL_COLUMN}' is not in the upload table.")
@@ -173,14 +177,29 @@ def validate_upload_data(df: pd.DataFrame) -> None:
     if bad_columns:
         raise ValueError(f"These columns have values containing a tab or line break: {bad_columns}")
 
-    unencodable = []
-    for c in columns:
-        try:
-            "".join(df[c]).encode(SEIS_ENCODING)
-        except UnicodeEncodeError:
-            unencodable.append(c)
-    if unencodable:
-        raise ValueError(f"These columns have characters that can't be written in Windows-1252: {unencodable}")
+
+def can_encode(value: str) -> bool:
+    try:
+        value.encode(SEIS_ENCODING)
+        return True
+    except UnicodeEncodeError:
+        return False
+
+
+def split_unencodable_rows(df: pd.DataFrame) -> Tuple[pd.DataFrame, List[str]]:
+    """
+    Leave out students with a value Windows-1252 can't store, so everyone else still uploads.
+    Returns the rows to upload and, for each student left out, "school, LocalID: columns".
+    The values themselves are never logged: they're student and parent names.
+    """
+    columns = file_columns(df)
+    bad = pd.DataFrame({c: ~df[c].map(can_encode) for c in columns}, index=df.index, dtype=bool)
+    bad_rows = bad.any(axis=1)
+    left_out = [
+        f"{df.at[i, UPLOAD_SCHOOL_COLUMN]}, LocalID {df.at[i, 'LocalID']}: {', '.join(bad.columns[bad.loc[i]])}"
+        for i in df.index[bad_rows]
+    ]
+    return df[~bad_rows], left_out
 
 
 def file_columns(df: pd.DataFrame) -> List[str]:
@@ -204,8 +223,10 @@ def write_seis_file(df: pd.DataFrame, path: str) -> None:
 def run_upload() -> None:
     """
     Upload one SEIS demographics file per school to <SFTP_UPLOAD_DIR>/<school>/<UPLOAD_FILE_NAME>.
-    A school folder with no students in the table has its old file removed, so SEIS doesn't
+    A school folder with no students to upload has its old file removed, so SEIS doesn't
     re-import stale data (SEIS skips a folder with no file). Folders are never created.
+    Students with characters Windows-1252 can't store are left out; once everything else is
+    uploaded, the run fails with a list of them so the failure email reports them.
     """
     df = get_upload_data()
     if len(df) > 0:
@@ -232,6 +253,8 @@ def run_upload() -> None:
             folders = [f for f in folders if f in UPLOAD_SCHOOLS]
             df = df[df[UPLOAD_SCHOOL_COLUMN].isin(UPLOAD_SCHOOLS)]
 
+        df, left_out = split_unencodable_rows(df)
+
         for school, school_df in df.groupby(UPLOAD_SCHOOL_COLUMN, sort=True):
             if school not in folders:
                 logging.warning(f"Skipping {school}: {UPLOAD_REMOTE_DIR}/{school} does not exist on the SFTP server")
@@ -252,16 +275,22 @@ def run_upload() -> None:
                 continue
             remote_path = posixpath.join(UPLOAD_REMOTE_DIR, school, UPLOAD_FILE_NAME)
             if UPLOAD_DRY_RUN:
-                logging.info(f"Dry run: would remove {remote_path} if present ({school} has no students)")
+                logging.info(f"Dry run: would remove {remote_path} if present ({school} has no students to upload)")
             elif ftp.remove_file(remote_path):
                 removed.append(school)
 
     verb = "Dry run: built (not uploaded) files" if UPLOAD_DRY_RUN else "Uploaded files"
     logging.info(f"{verb} for {len(uploaded)} schools: {', '.join(uploaded) or 'none'}")
     if removed:
-        logging.warning(f"Removed the old file for {len(removed)} schools with no students: {', '.join(removed)}")
+        logging.warning(f"Removed the old file for {len(removed)} schools with no students to upload: {', '.join(removed)}")
     if skipped:
         logging.warning(f"Skipped {len(skipped)} schools with no upload folder: {', '.join(skipped)}")
+    if left_out:
+        others = "was built normally (dry run: nothing uploaded)" if UPLOAD_DRY_RUN else "was uploaded normally"
+        raise ValueError(
+            f"{len(left_out)} students were left out because they have characters that can't be written in "
+            f"Windows-1252. Every other student {others}. Fix these in the source data:\n" + "\n".join(left_out)
+        )
 
 
 def main(mode: str) -> None:
